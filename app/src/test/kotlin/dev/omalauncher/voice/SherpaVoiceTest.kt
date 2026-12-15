@@ -9,41 +9,42 @@ import org.junit.Test
 class SherpaVoiceTest {
     @Test
     fun aShortSentenceIsOnePart() {
-        assertEquals(listOf("Got it."), SherpaVoice.parts("Got it.", first = true))
-        assertEquals(listOf("Got it."), SherpaVoice.parts("  Got it.  ", first = false))
+        assertEquals(listOf("Got it."), SherpaVoice.parts("Got it."))
+        assertEquals(listOf("Got it."), SherpaVoice.parts("  Got it.  "))
     }
 
     @Test
-    fun aLongFirstSentenceIsCutAtItsFirstPause() {
-        val text = "P root lets this phone run Linux without root, by intercepting the system calls programs make and rewriting paths on the fly."
-        val parts = SherpaVoice.parts(text, first = true)
-        assertEquals("P root lets this phone run Linux without root,", parts.first())
-        assertEquals(text, parts.joinToString(" "))
-        assertEquals(listOf(text), SherpaVoice.parts(text, first = false))
+    fun sentencesUnderLimitStayWholeEvenWithCommas() {
+        val texts = listOf(
+            "P root lets this phone run Linux without root, by intercepting the system calls programs make and rewriting paths on the fly.",
+            "Я могу помочь тебе с настройкой лаунчера, проверить исходный код, исправить ошибки и объяснить результат простыми словами.",
+            "Это первое предложение, в котором есть запятая, и оно не должно разрываться при озвучивании.",
+        )
+        for (text in texts) assertEquals(listOf(text), SherpaVoice.parts(text))
     }
 
     @Test
     fun noPauseNearTheStartLeavesTheFirstSentenceWhole() {
         val text = "Yes, this is a sentence that goes on for quite a while without any pause in it at all until it ends."
-        assertEquals(listOf(text), SherpaVoice.parts(text, first = true))
+        assertEquals(listOf(text), SherpaVoice.parts(text))
     }
 
     @Test
     fun runOnTextIsCutIntoPartsNoLongerThanTheMost() {
         val words = (1..300).joinToString(" ") { "word$it" }
-        val parts = SherpaVoice.parts(words, first = false)
+        val parts = SherpaVoice.parts(words)
         assertTrue(parts.size > 1)
         assertTrue(parts.all { it.length <= SherpaVoice.MOST })
         assertEquals(words, parts.joinToString(" "))
         val blob = "a".repeat(1000)
-        assertEquals(5, SherpaVoice.parts(blob, first = false).size)
-        assertEquals(blob, SherpaVoice.parts(blob, first = false).joinToString(""))
+        assertEquals(5, SherpaVoice.parts(blob).size)
+        assertEquals(blob, SherpaVoice.parts(blob).joinToString(""))
     }
 
     @Test
     fun nothingToSayIsNoParts() {
-        for (text in listOf("", "   ", ".", "...", "👍🎉", "—")) assertEquals(text, emptyList<String>(), SherpaVoice.parts(text, first = true))
-        assertEquals(listOf("Done 👍 all good."), SherpaVoice.parts("Done 👍 all good.", first = true))
+        for (text in listOf("", "   ", ".", "...", "👍🎉", "—")) assertEquals(text, emptyList<String>(), SherpaVoice.parts(text))
+        assertEquals(listOf("Done 👍 all good."), SherpaVoice.parts("Done 👍 all good."))
     }
 
     @Test
@@ -59,9 +60,9 @@ class SherpaVoiceTest {
         val speech = FloatArray(500) { 0.5f }
         val samples = FloatArray(350) + speech + FloatArray(500)
         val sentence = SherpaVoice.trim(samples, rate, sentence = true)
-        assertEquals(40 + 500 + 300, sentence.size)
+        assertEquals(40 + 500 + 200, sentence.size)
         assertArrayEquals(speech, sentence.copyOfRange(40, 540), 0f)
-        assertEquals(40 + 500 + 150, SherpaVoice.trim(samples, rate, sentence = false).size)
+        assertEquals(40 + 500 + 100, SherpaVoice.trim(samples, rate, sentence = false).size)
         assertEquals(0, SherpaVoice.trim(FloatArray(1000), rate, sentence = true).size)
         assertEquals(500, SherpaVoice.trim(speech, rate, sentence = true).size)
     }

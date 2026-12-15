@@ -48,6 +48,7 @@ internal class SherpaVoice(
     @Volatile private var track: AudioTrack? = null
 
     @Volatile private var playing = -1
+    @Volatile private var generating = -1
 
     fun warmUp() {
         queue += Job("", "", 1f, 0, generation, last = false)
@@ -61,8 +62,7 @@ internal class SherpaVoice(
         voice: Int,
     ) {
         val now = generation
-        val starts = queue.none { it.text.isNotEmpty() } && pieces.none { it.generation == now } && playing != now
-        val parts = parts(text, starts)
+        val parts = parts(text)
         // Nothing to say: done at once, or Voice waits for it.
         if (parts.isEmpty()) return done()
         parts.forEachIndexed { i, part -> queue += Job(part, language, rate, voice, now, last = i == parts.lastIndex) }
@@ -93,6 +93,7 @@ internal class SherpaVoice(
             if (job == null || !SupertonicModel.files.downloaded(context)) letGo()
             if (job == null) continue
             var rate = 0
+            generating = job.generation
             try {
                 if (job.generation == generation) rate = read(job)
             } catch (e: Throwable) {
@@ -100,6 +101,7 @@ internal class SherpaVoice(
                 if (job.text.isNotEmpty() && job.generation == generation) failed()
             }
             if (job.last) pieces += Piece(null, rate, job.generation)
+            generating = -1
         }
     }
 
@@ -192,14 +194,23 @@ internal class SherpaVoice(
      */
     private fun play() {
         while (true) {
-            val piece = pieces.take()
+            // Keep the audio stream alive between adjacent sentences, including while synthesis is in flight.
+            val waited = SystemClock.elapsedRealtime()
+            val piece = pieces.poll(STREAM_IDLE_MS, TimeUnit.MILLISECONDS)
+            if (piece == null) {
+                if (playing != generation || (generating != generation && queue.none { it.generation == generation && it.text.isNotEmpty() })) close()
+                continue
+            }
+            val waitMs = SystemClock.elapsedRealtime() - waited
+            if (piece.samples != null && playing == piece.generation && waitMs >= 250) Log.i(TAG, "audio queue wait: $waitMs ms")
             val samples = piece.samples
             if (samples == null) {
                 try {
                     val out = track
                     if (out != null && piece.generation == generation) {
                         drain(out, piece)
-                        if (pieces.isEmpty() && queue.none { it.text.isNotEmpty() }) close()
+                        // Closing here can race with the next sentence being synthesized.
+                        // The idle poll above releases the track once the stream is actually idle.
                     }
                 } catch (e: Exception) {
                     Log.w(TAG, "playing failed", e)
@@ -273,30 +284,20 @@ internal class SherpaVoice(
         private const val LEAD_MS = 300
 
         private const val IDLE_MIN = 5L
+        private const val STREAM_IDLE_MS = 750L
 
         const val MOST = 200
-
-        const val FIRST = 80
-        const val FIRST_MIN = 20
 
         private val SENTENCE_END = setOf('.', '!', '?', '…', '。', '！', '？')
         private val PAUSES = setOf(',', ';', ':', '–', '—', '，', '；', '：', '、')
 
         /** Supertonic reads a text without letters or digits ("...", emoji) as babble or silence. */
-        fun parts(
-            text: String,
-            first: Boolean,
-        ): List<String> {
+        fun parts(text: String): List<String> {
             if (text.none(Char::isLetterOrDigit)) return emptyList()
             val parts = ArrayList<String>()
             var rest = text.trim()
-            if (first && rest.length > FIRST) {
-                val cut = (FIRST_MIN until minOf(rest.length - 1, MOST)).firstOrNull { rest[it] in PAUSES && rest[it + 1].isWhitespace() }
-                if (cut != null) {
-                    parts += rest.substring(0, cut + 1)
-                    rest = rest.substring(cut + 1).trim()
-                }
-            }
+            // Keep complete sentences intact up to the existing model input limit.
+            // Splitting the first sentence at a comma creates an audible synthesis gap.
             while (rest.length > MOST) {
                 val window = rest.substring(0, MOST)
                 val cut =
@@ -329,7 +330,7 @@ internal class SherpaVoice(
         }
 
         private const val BEFORE_MS = 40
-        private const val AFTER_PAUSE_MS = 150
-        private const val AFTER_SENTENCE_MS = 300
+        private const val AFTER_PAUSE_MS = 100
+        private const val AFTER_SENTENCE_MS = 200
     }
 }
