@@ -5,6 +5,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: custom-apk-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -15,7 +18,24 @@ jobs:
           distribution: temurin
           java-version: 25
       - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: false
+      - uses: actions/cache@v6
+        id: native
+        with:
+          path: |
+            app/src/main/jniLibs/arm64-v8a
+            app/src/main/cpp/ghostty-vt
+            app/libs
+            build/zig
+            ~/.cache/zig
+          key: custom-native-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/fetch-proot.sh', 'scripts/fetch-ghostty-vt.sh', 'scripts/fetch-sherpa.sh', 'patches/proot/**') }}
+      - name: Install NDK
+        run: |
+          ndk=$(sed -n 's/^NDK_VERSION=//p' scripts/fetch-proot.sh)
+          [ -d "$ANDROID_HOME/ndk/$ndk" ] || yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$ndk" >/dev/null
       - name: Fetch proot
+        if: steps.native.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update -q && sudo apt-get install -yq libarchive-tools
           ndk=$(sed -n 's/^NDK_VERSION=//p' scripts/fetch-proot.sh)
@@ -24,14 +44,26 @@ jobs:
 
       # libghostty-vt, omaterminal's engine: in the APK and in the tests, as in CI. Built fresh, without CI's cache.
       - name: Build libghostty-vt
+        if: steps.native.outputs.cache-hit != 'true'
         run: scripts/fetch-ghostty-vt.sh
 
       - name: Build sherpa-onnx
+        if: steps.native.outputs.cache-hit != 'true'
         run: |
           cmake=$(sed -n 's/^CMAKE_VERSION=//p' scripts/fetch-sherpa.sh)
           [ -d "$ANDROID_HOME/cmake/$cmake" ] || yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "cmake;$cmake" >/dev/null
           JAVA_HOME=$JAVA_HOME_17_X64 scripts/fetch-sherpa.sh
 
+      - uses: actions/cache/save@v6
+        if: steps.native.outputs.cache-hit != 'true'
+        with:
+          path: |
+            app/src/main/jniLibs/arm64-v8a
+            app/src/main/cpp/ghostty-vt
+            app/libs
+            build/zig
+            ~/.cache/zig
+          key: ${{ steps.native.outputs.cache-primary-key }}
       - name: Test and build APK
         run: ./gradlew :owl:test :app:testFossDebugUnitTest :app:assembleFossRelease
       - name: Prepare APK and checksum

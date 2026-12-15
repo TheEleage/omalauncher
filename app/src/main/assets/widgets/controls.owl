@@ -123,7 +123,7 @@ panel "controls" {
         radius: 22 * corners
         background: surface
         align: center
-        onTap: launcher("settings")
+        onTap: launcher("home-menu")
         Image { src: gear; size: 22; tint: accent; label: "settings" }
         Box { visible: d.updates > 0; align: topEnd; size: 44; padding: 8; Box { size: 8; radius: 4; background: red } }
       }
