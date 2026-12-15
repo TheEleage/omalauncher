@@ -136,7 +136,7 @@ fun ShareWidgetScreen(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.spacedBy(2.dp),
                                 ) {
-                                    BracketAction(stringResource(if (uploading) R.string.store_uploading else R.string.store_share_get_code), Palette.accent, Modifier.passesKeys(shareCode)) {
+                                    if (Paste.UPLOAD_ENABLED) BracketAction(stringResource(if (uploading) R.string.store_uploading else R.string.store_share_get_code), Palette.accent, Modifier.passesKeys(shareCode)) {
                                         if (uploading) return@BracketAction
                                         uploading = true
                                         uploadError = null
@@ -149,7 +149,7 @@ fun ShareWidgetScreen(
                                             uploading = false
                                         }
                                     }
-                                    BasicText(pluralStringResource(R.plurals.store_share_uploads, Paste.DAYS, Paste.HOST, Paste.DAYS), style = Mono.copy(color = Palette.muted, fontSize = TextSize.Small))
+                                    BasicText("Публикация через внешний сервер отключена", style = Mono.copy(color = Palette.muted, fontSize = TextSize.Small))
                                     uploadError?.let { BasicText("✗ $it", style = Mono.copy(color = Palette.red, fontSize = TextSize.Small)) }
                                 }
                             }
@@ -199,7 +199,7 @@ fun ShareWidgetScreen(
                 }
             }
 
-            if (onPublish != null) {
+            if (Paste.UPLOAD_ENABLED && onPublish != null) {
                 Spacer(Modifier.height(16.dp))
                 BasicText(stringResource(R.string.store_in_store), style = Mono.copy(color = Palette.accent, fontSize = TextSize.Title))
                 BasicText(

@@ -55,7 +55,7 @@ class Announcements(
         private set
 
     fun check() {
-        if (off() || checking) return
+        if (!PrivacyFeatures.developerAnnouncements || off() || checking) return
         val test = BuildConfig.DEBUG && testFile().isFile
         if (!test && System.currentTimeMillis() - checkedAt < CHECK_EVERY) {
             pick()

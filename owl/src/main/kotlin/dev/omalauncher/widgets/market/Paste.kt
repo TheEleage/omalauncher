@@ -11,6 +11,7 @@ import java.nio.charset.CharacterCodingException
 /** dpaste.com asks clients to name themselves in the User-Agent and stay under a request a second. */
 object Paste {
     const val HOST = "dpaste.com"
+    const val UPLOAD_ENABLED = false
     const val DAYS = 7
 
     /** The most dpaste allows. */
@@ -21,6 +22,7 @@ object Paste {
         userAgent: String,
         days: Int = DAYS,
     ): String {
+        if (!UPLOAD_ENABLED) throw ShareError("External widget publication is disabled")
         val body = "content=${URLEncoder.encode(text, "UTF-8")}&expiry_days=$days".toByteArray()
         val c = open("https://$HOST/api/v2/", userAgent)
         try {

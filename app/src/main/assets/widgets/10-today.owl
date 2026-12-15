@@ -3,7 +3,7 @@ widget "today" {
   order: 1
   size: 3x3
   minSize: 2x2
-  meta { description: "The date and the weather where you are: a city you type, or the phone's location once you allow it, or else by IP. Tap it for the next 24 hours, three days, wind, UV, sun and moon. Tap °C or °F to switch, and wttr.in or Open-Meteo to pick the source"; version: "1.13"; license: "MIT"; category: "world"; owl: 27 }
+  meta { description: "The date and the weather where you are: a city you enter manually. Tap it for the next 24 hours, three days, wind, UV, sun and moon. Tap °C or °F to switch, and wttr.in or Open-Meteo to pick the source"; version: "1.13"; license: "MIT"; category: "world"; owl: 27 }
 
   // What it says, in the phone's language where it has a set. wttr names the sky and the moon in English, and
   // its own Indonesian misses newer conditions, so other languages name them from wttr's codes.
@@ -224,7 +224,7 @@ widget "today" {
       }, phase, lower(phase)) + " · 亮面 ${lit}%"
     }
     ru {
-      title: "погода"; loading: "погода…"; offline: "погода офлайн"; city: "город · пусто = авто"; here: "моё местоположение"; source: "источник"
+      title: "погода"; loading: "погода…"; offline: "погода офлайн"; city: "город · введите вручную"; here: "моё местоположение"; source: "источник"
       feels: "по ощущению"; humidity: "влажность"; rainToday: "осадки сегодня"; uv: "уф-индекс"; pressure: "давление"
       visibility: "видимость"; next24: "ближайшие 24 часа"; now: "сейчас"; days: "3 дня"; today: "сегодня"
       sunrise: "восход"; sunset: "закат"; moon: "луна"; kmh: "км/ч"; yr: "открыть yr.no ↗"
@@ -698,24 +698,20 @@ widget "today" {
   // Blank follows the country. A tap on the degree letter stores C or F.
   state unitChoice = "" persist
   // The phone's place, once a tap on the screen's "use my location" has allowed it.
-  source here = android.location
+  let here = null
   // Where the weather comes from: wttr.in, or Open-Meteo (free and without a key too) for when wttr is down or its
   // forecast is off for a place. Picked on the screen; every number on show is the picked one's.
   state feed = "wttr" persist
   let om = feed == "open-meteo"
   // Only the IP says where: no city typed and no place from the phone. wttr reads that off the request; Open-Meteo
   // can't, so then wttr still answers, for where that is.
-  let byIp = city == "" && here != null && !here.available
+  let byIp = false
   // A typed city wins, through enc() so "/", "?", "&" or "#" in it can't break the URL; without one, the phone's place,
   // to two decimals (about the kilometre a coarse fix knows), else no place, for wttr's guess from the IP. Null while
   // the source starts, so it doesn't fetch the IP's weather first, and while Open-Meteo has all it needs.
   // One request. Icons and °F countries match omarchy's weather panel.
   source wx = http(
-    om && !byIp ? null
-    : city != "" ? "https://wttr.in/${enc(city)}?format=j1"
-    : here == null ? null
-    : here.available ? "https://wttr.in/${fixed(here.lat, 2)},${fixed(here.lon, 2)}?format=j1"
-    : "https://wttr.in/?format=j1"
+    !om && city != "" ? "https://wttr.in/${enc(city)}?format=j1" : null
   ) every 30m timeout 10s json
   // A paused source keeps its last answer, so wttr's is read only while it's the one asked.
   let cur = om ? null : wx.current_condition[0]
@@ -726,12 +722,7 @@ widget "today" {
   // else the phone's place, as coarse as wttr gets it, else where wttr put the IP.
   source found = http(om && city != "" ? "https://geocoding-api.open-meteo.com/v1/search?name=${enc(trim(split(city, ",")[0]))}&count=1&language=${enc(lang())}&format=json" : null) every 24h timeout 10s json
   let hit = found.results[0]
-  let spot = !om ? null
-    : city != "" ? (hit == null ? null : {lat: hit.latitude, lon: hit.longitude, name: hit.name, country: hit.country})
-    : here == null ? null
-    : here.available ? {lat: here.lat, lon: here.lon}
-    : area == null ? null
-    : {lat: num(area.latitude), lon: num(area.longitude), name: area.areaName[0].value, country: area.country[0].value}
+  let spot = om && city != "" && hit != null ? {lat: hit.latitude, lon: hit.longitude, name: hit.name, country: hit.country} : null
   // Now, the hours and three days in one request, in the place's own time.
   source meteo = http(spot == null ? null : "https://api.open-meteo.com/v1/forecast?latitude=${fixed(spot.lat, 2)}&longitude=${fixed(spot.lon, 2)}&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,pressure_msl,wind_speed_10m,wind_direction_10m,is_day,visibility,uv_index&hourly=temperature_2m,precipitation_probability,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,precipitation_probability_max,precipitation_sum,moon_phase&timezone=auto&forecast_days=3") every 30m timeout 10s json
   let oc = spot == null ? null : meteo.current
@@ -984,9 +975,7 @@ widget "today" {
       onSubmit: { city = trim(value); refresh() }
     }
     // Asked only from here: the tile never puts up Android's dialog on its own.
-    if here != null && !here.granted {
-      Text { text: str.here; style: body; color: accent; maxLines: 1; padding: [0, 6]; onTap: location("request") }
-    }
+    if city == "" { Text { text: str.city; style: body; color: muted } }
     // Above the weather, so the other source is a tap away when this one is offline.
     Row {
       gap: 8

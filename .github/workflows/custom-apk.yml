@@ -1,7 +1,7 @@
 name: Custom APK test build
 on:
   push:
-    branches: ['vadim/no-background-menu']
+    branches: ['vadim/no-background-menu', 'vadim/security-hardening']
   workflow_dispatch:
 permissions:
   contents: read

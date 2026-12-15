@@ -25,7 +25,7 @@ class GitHubStars(
 
     @MainThread
     fun check() {
-        if (checking || System.currentTimeMillis() - prefs.getLong(CHECKED_AT, 0) < CHECK_EVERY) return
+        if (!PrivacyFeatures.githubStars || checking || System.currentTimeMillis() - prefs.getLong(CHECKED_AT, 0) < CHECK_EVERY) return
         checking = true
         scope.launch {
             try {
