@@ -680,17 +680,8 @@ internal fun HomeGrid(
                                 }
                                 Press.Held -> doubleTaps.reset()
                             }
-                            if (hit == null) {
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onLongPressEmpty()
-                                return@awaitEachGesture
-                            }
-                            val held = SystemClock.uptimeMillis()
-                            withTimeoutOrNull(CLAIM_MS) { while (true) awaitPointerEvent(PointerEventPass.Initial) }
-                            if (claims.at < held - viewConfiguration.longPressTimeoutMillis) {
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onLongPressEmpty()
-                            }
+                            // Custom launcher: background holds never open the native home menu.
+                            // Face children still receive their own long-press and resize gestures.
                             return@awaitEachGesture
                         }
                         doubleTaps.reset()
@@ -818,8 +809,6 @@ private fun DropPreview(
             .frame(2.dp, Palette.accent, Palette.accent.copy(alpha = if (arrange.grouping) 0.35f else 0.12f)),
     )
 }
-
-private const val CLAIM_MS = 100L
 
 private val DoubleTapSlop = 100.dp
 
