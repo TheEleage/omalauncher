@@ -30,7 +30,7 @@ import java.util.zip.GZIPInputStream
 import kotlin.concurrent.thread
 
 private const val TAG = "bootstrap"
-private const val ROOTFS_URL = "http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz"
+private const val ROOTFS_URL = "https://ca.us.mirror.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz"
 private const val TARBALL = "ArchLinuxARM-aarch64-latest.tar.gz"
 
 private const val NETWORK_TRIES = 3
@@ -358,13 +358,21 @@ class Bootstrap(
 
     private fun installRootfs() {
         check(!journal.setupComplete) { "refusing to replace a set-up system" }
-        LauncherData.deleteTree(proot.rootfs)
         val tarball =
             try {
                 obtainTarball()
             } catch (e: Exception) {
                 throw if (e.outOfSpace()) outOfSpace(e) else e
             }
+        try {
+            RootfsSignature.verify(tarball, ROOTFS_URL, ::checkCancelled)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (tarball.parentFile == context.cacheDir) tarball.delete()
+            throw NoRetry("Arch Linux ARM signature verification failed: ${e.message}", e)
+        }
+        LauncherData.deleteTree(proot.rootfs)
         try {
             extract(tarball)
         } catch (e: Exception) {
@@ -376,6 +384,7 @@ class Bootstrap(
             throw e
         }
         tarball.delete()
+        File(tarball.path + ".sig").delete()
     }
 
     private fun requireSpace(bytes: Long) {
@@ -391,14 +400,22 @@ class Bootstrap(
     /** The server's "latest" moves: a download resumes only while If-Range says it's still the same file. */
     private fun obtainTarball(): File {
         val external = context.getExternalFilesDir(null)?.let { File(it, TARBALL) }
-        if (external != null && external.exists()) return external
         val target = File(context.cacheDir, TARBALL)
+        if (external != null && external.exists()) {
+            requireSpace(external.length() + SYSTEM_SPACE)
+            external.copyTo(target, overwrite = true)
+            val sidecar = File(external.path + ".sig")
+            val local = File(target.path + ".sig")
+            if (sidecar.isFile && sidecar.length() <= 16384) sidecar.copyTo(local, overwrite = true) else local.delete()
+            return target
+        }
         if (target.exists()) return target
         val partial = File(context.cacheDir, "$TARBALL.part")
         val validator = File(context.cacheDir, "$TARBALL.version")
         requireSpace(TARBALL_SPACE - (if (partial.exists()) partial.length() else 0L) + SYSTEM_SPACE)
         report(Stage.Download, text(R.string.linux_step_download), 0f)
-        val conn = openHttp(ROOTFS_URL)
+        File(target.path + ".sig").delete()
+        val conn = openHttp(ROOTFS_URL).apply { instanceFollowRedirects = false }
         connection = conn
         try {
             checkCancelled()

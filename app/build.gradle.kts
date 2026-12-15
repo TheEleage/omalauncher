@@ -201,6 +201,7 @@ dependencies {
     implementation(libs.compose.foundation)
     implementation(libs.compose.ui)
     implementation(libs.commons.compress)
+    implementation("org.bouncycastle:bcpg-jdk18on:1.87")
     implementation(libs.androidsvg)
     implementation(libs.zxing.core)
     implementation(project(":owl"))
