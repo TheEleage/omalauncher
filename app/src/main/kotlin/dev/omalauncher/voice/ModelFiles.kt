@@ -1,6 +1,8 @@
 package dev.omalauncher.voice
 
 import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
 import android.os.Handler
 import android.os.Looper
 import android.text.format.Formatter
@@ -20,6 +22,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.security.MessageDigest
+import java.nio.file.Files
 
 internal class ModelFiles(
     private val tag: String,
@@ -112,6 +115,97 @@ internal class ModelFiles(
                 if (failed == null) setOn(app, true) else if (!cancelled) error = failed
             }
         }, "$tag-download").start()
+    }
+
+    /** Import only the exact, pinned files chosen by the user through the Android document picker. */
+    @MainThread
+    fun importFiles(context: Context, uris: List<Uri>) {
+        if (downloading || downloaded(context) || uris.isEmpty()) return
+        val app = context.applicationContext
+        cancelled = false
+        error = null
+        downloading = true
+        done = 0L
+        Thread({
+            val failure = try {
+                importAll(app, uris)
+                null
+            } catch (e: Exception) {
+                if (!cancelled) Log.w(tag, "import failed", e)
+                e.message ?: e.toString()
+            }
+            main.post {
+                downloading = false
+                changes++
+                if (failure == null) setOn(app, true) else if (!cancelled) error = failure
+            }
+        }, "$tag-import").start()
+    }
+
+    private fun importAll(context: Context, uris: List<Uri>) {
+        val expected = parts.associateBy { it.name.substringAfterLast('/') }
+        val selected = mutableMapOf<String, Uri>()
+        val resolver = context.contentResolver
+        for (uri in uris) {
+            if (uri.scheme != "content") throw IOException("Only Android document picker files are supported")
+            val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                if (it.moveToFirst()) it.getString(0) else null
+            } ?: throw IOException("Cannot read document name")
+            if (name !in expected || selected.put(name, uri) != null) {
+                throw IOException("Unexpected or duplicate model file: $name")
+            }
+        }
+        if (selected.keys != expected.keys) throw IOException("Select all required model files: " + expected.keys.joinToString())
+        val dest = dir(context)
+        val parent = context.noBackupFilesDir
+        if (parent.usableSpace < size + SPARE) throw IOException(context.getString(R.string.voice_parakeet_space, size(context, size)))
+        val work = Files.createTempDirectory(parent.toPath(), "$tag-import-").toFile()
+        val payload = File(work, "verified")
+        val backup = File(work, "previous")
+        var retainBackup = false
+        try {
+            var total = 0L
+            val buffer = ByteArray(256 * 1024)
+            for (part in parts) {
+                val name = part.name.substringAfterLast('/')
+                val target = File(payload, part.name)
+                target.parentFile?.mkdirs()
+                val digest = MessageDigest.getInstance("SHA-256")
+                var copied = 0L
+                val input = resolver.openInputStream(selected.getValue(name)) ?: throw IOException("Cannot open $name")
+                input.use { source ->
+                    FileOutputStream(target).use { out ->
+                        while (true) {
+                            if (cancelled) throw IOException("cancelled")
+                            val n = source.read(buffer)
+                            if (n < 0) break
+                            copied += n
+                            if (copied > part.size) throw IOException("Wrong size: $name")
+                            digest.update(buffer, 0, n)
+                            out.write(buffer, 0, n)
+                            val progress = total + copied
+                            if (copied == part.size || copied % REPORT < n) main.post { done = progress }
+                        }
+                    }
+                }
+                if (copied != part.size || digest.digest().hex() != part.sha256) {
+                    throw IOException("SHA-256 or size mismatch: $name")
+                }
+                total += copied
+            }
+            if (cancelled) throw IOException("cancelled")
+            // Publish the full verified directory only after every file passes. Preserve an unfinished download on failure.
+            if (dest.exists() && !dest.renameTo(backup)) throw IOException("Cannot preserve previous model files")
+            if (!payload.renameTo(dest)) {
+                if (backup.exists() && !backup.renameTo(dest)) {
+                    retainBackup = true
+                    throw IOException("Cannot install model; previous files preserved in ${backup.name} under ${work.name}")
+                }
+                throw IOException("Cannot install model files")
+            }
+        } finally {
+            if (!retainBackup) work.deleteRecursively()
+        }
     }
 
     fun cancel() {

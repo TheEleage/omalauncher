@@ -1,7 +1,7 @@
 name: Custom APK test build
 on:
   push:
-    branches: ['vadim/no-background-menu', 'vadim/voice-smooth']
+    branches: ['vadim/no-background-menu', 'vadim/voice-smooth', 'vadim/parakeet-import']
   workflow_dispatch:
 permissions:
   contents: read

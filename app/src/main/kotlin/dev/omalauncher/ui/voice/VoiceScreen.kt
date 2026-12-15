@@ -781,6 +781,7 @@ private fun Recognition(locale: Locale) {
         files = model.files,
         phone = stringResource(R.string.voice_recognition_phone),
         own = stringResource(R.string.voice_recognition_parakeet),
+        allowImport = true,
         about = stringResource(R.string.voice_parakeet_about, size),
         delete = stringResource(R.string.voice_parakeet_delete, size),
         unknown = if (!model.speaks(locale)) stringResource(R.string.voice_parakeet_language, AppLanguage.name(locale.language)) else null,
@@ -812,8 +813,12 @@ private fun OnDevice(
     about: String,
     delete: String,
     unknown: String?,
+    allowImport: Boolean = false,
 ) {
     val context = LocalContext.current
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (allowImport && uris.isNotEmpty()) files.importFiles(context, uris)
+    }
     val downloaded = remember(files.changes) { files.downloaded(context) }
     val on = files.on(context)
     Setting(name) {
@@ -853,6 +858,10 @@ private fun OnDevice(
                     val metered = remember { context.getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered == true }
                     if (metered) Note(stringResource(R.string.voice_parakeet_mobile_data), Palette.named("yellow") ?: Palette.accent)
                     BracketAction(stringResource(R.string.voice_parakeet_download), Palette.accent) { files.download(context) }
+                    if (allowImport) {
+                        BracketAction(stringResource(R.string.voice_parakeet_import), Palette.accent) { importer.launch(arrayOf("*/*")) }
+                        Note(stringResource(R.string.voice_parakeet_import_hint), Palette.muted)
+                    }
                 }
             }
         }

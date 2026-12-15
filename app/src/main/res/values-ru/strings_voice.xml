@@ -89,6 +89,8 @@
     <string name="voice_recognition_parakeet">Parakeet, на этом телефоне</string>
     <string name="voice_parakeet_about">Parakeet распознаёт речь прямо на телефоне: без интернета, без звуковых сигналов, на 25 европейских языках. Загрузка — %1$s.</string>
     <string name="voice_parakeet_download">скачать</string>
+    <string name="voice_parakeet_import">импортировать файлы модели</string>
+    <string name="voice_parakeet_import_hint">Выберите все пять файлов: encoder.int8.onnx, decoder.int8.onnx, joiner.int8.onnx, tokens.txt, silero_vad.onnx. Принимается только проверенная совместимая версия.</string>
     <string name="voice_parakeet_mobile_data">вы используете мобильный интернет</string>
     <string name="voice_parakeet_progress">%1$s из %2$s</string>
     <string name="voice_parakeet_checking">проверка загрузки…</string>
