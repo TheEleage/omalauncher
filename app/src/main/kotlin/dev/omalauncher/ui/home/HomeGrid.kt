@@ -680,8 +680,6 @@ internal fun HomeGrid(
                                 }
                                 Press.Held -> doubleTaps.reset()
                             }
-                            // Custom launcher: background holds never open the native home menu.
-                            // Face children still receive their own long-press and resize gestures.
                             return@awaitEachGesture
                         }
                         doubleTaps.reset()
