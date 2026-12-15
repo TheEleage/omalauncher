@@ -220,7 +220,8 @@ class EmbeddedBrowser internal constructor(
         }
         v.setBackgroundColor(Palette.background.toArgb())
         val s = v.settings
-        s.setJavaScriptEnabled(js)
+        s.blockNetworkLoads = true
+        s.setJavaScriptEnabled(false)
         s.setDomStorageEnabled(js)
         s.setAllowFileAccess(false)
         s.setAllowContentAccess(false)

@@ -20,6 +20,7 @@ fun openHttp(
     readTimeout: Int = 30_000,
 ): HttpURLConnection =
     (URL(url).openConnection() as HttpURLConnection).also {
+        NetworkAudit.record("http", url, "attempt")
         it.connectTimeout = connectTimeout
         it.readTimeout = readTimeout
     }

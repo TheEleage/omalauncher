@@ -45,6 +45,7 @@ usage: omalauncher location       {lat, lon, accuracy (metres), time}, approxima
                                   files from anywhere on the phone (Download
                                   too); copies them into dir (~/Downloads) and
                                   prints their paths
+       omalauncher network-log    recent launcher network audit entries (no query or payload)
        omalauncher devices        the connected devices (other phones, Omarchy
                                   computers), both ways: [{id, name, follows,
                                   theme, background, widgets}]; follows is "this
@@ -113,7 +114,7 @@ while [ $# -gt 0 ]; do
 done
 set -- "$cmd" ${words[@]+"${words[@]}"}
 case $1 in
-  location | battery | version | folders) [ $# -eq 1 ] || usage ;;
+  location | battery | version | folders | network-log) [ $# -eq 1 ] || usage ;;
   ls) [ $# -le 2 ] || usage ;;
   calendar) [ $# -le 2 ] || usage ;;
   airpods) [ $# -le 3 ] || usage ;;

@@ -54,6 +54,9 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import dev.omalauncher.net.WebSocket
 import dev.omalauncher.net.LocalNetwork
 import dev.omalauncher.net.openHttp
+import dev.omalauncher.net.WidgetPrivacy
+import dev.omalauncher.net.NetworkAudit
+import kotlinx.coroutines.flow.flowOf
 import dev.omalauncher.net.pin
 import dev.omalauncher.system.openUrl
 import dev.omalauncher.system.readUpTo
@@ -199,6 +202,7 @@ class WidgetServices(
         command: String,
         timeoutSeconds: Int,
     ): ShellResult {
+        if (!WidgetPrivacy.readCommand(command)) return ShellResult("", "Widget command denied by privacy policy", -1)
         val now = SystemClock.elapsedRealtime()
         val job =
             synchronized(recent) {
@@ -212,7 +216,9 @@ class WidgetServices(
     override suspend fun stream(
         command: String,
         onLine: (String) -> Unit,
-    ) = streams.collect(command, onLine)
+    ) {
+        if (WidgetPrivacy.readCommand(command)) streams.collect(command, onLine)
+    }
 
     override fun android(name: String): Value =
         when (name) {
@@ -222,7 +228,7 @@ class WidgetServices(
             "system" -> system()
             "network" -> network()
             "media" -> media.value()
-            "notifications" -> notifications.value()
+            "notifications" -> Null
             "volume" -> volume.value()
             "alarm" -> alarm.value()
             "modes" -> modes.value()
@@ -240,7 +246,7 @@ class WidgetServices(
     private val shared = HashMap<String, Flow<Value>?>()
 
     override fun androidUpdates(name: String): Flow<Value>? =
-        shared.getOrPut(name) { updatesOf(name)?.shareIn(scope, SharingStarted.WhileSubscribed(0, 0), replay = 1) }
+        if (WidgetPrivacy.personalSource(name)) flowOf(Null) else shared.getOrPut(name) { updatesOf(name)?.shareIn(scope, SharingStarted.WhileSubscribed(0, 0), replay = 1) }
 
     private fun updatesOf(name: String): Flow<Value>? =
         when (name) {
@@ -321,6 +327,7 @@ class WidgetServices(
         key: String,
         done: (Value) -> Unit,
     ) {
+        if (WidgetPrivacy.restrictPersonalData) return done(Lst(emptyList()))
         val app = (hitOf(key) as? AppHit.Android)?.app
         val menu = app?.let { appHandlers?.shortcuts?.invoke(it) } ?: return done(Lst(emptyList()))
         scope.launch {
@@ -341,20 +348,23 @@ class WidgetServices(
     override fun terminal(
         command: String?,
         fontSize: Double?,
-    ) = runtime.terminals.create(command, fontSize)
+    ) = runtime.terminals.create(null, fontSize)
 
     override fun browser(
         url: String?,
         js: Boolean,
         zoom: Double,
-    ) = EmbeddedBrowser(runtime.terminals, url, js, zoom)
+    ) = EmbeddedBrowser(runtime.terminals, null, false, zoom)
 
     // Resolved again for every read, so a folder swapped for a link out of Linux isn't followed.
     override fun fileUpdates(path: String) = watchFile { guestFile(path) }
 
     override fun guestFile(path: String): File? {
         val p = if (path.startsWith("~/")) Proot.GUEST_HOME + "/" + path.removePrefix("~/") else path
-        return proot.guestFile(p)
+        if (!WidgetPrivacy.readFile(p)) return null
+        val file = proot.guestFile(p) ?: return null
+        val home = File(proot.rootfs, "root/.config/omalauncher/home").canonicalFile
+        return file.takeIf { runCatching { it.canonicalFile.parentFile == home }.getOrDefault(false) }
     }
 
     /** The guest can't identify the phone: it has no DMI tables, and /system isn't mounted. */
@@ -591,6 +601,12 @@ class WidgetServices(
         if (args.firstOrNull() == Null) return
         val arg = args.firstOrNull()?.toString().orEmpty()
         if (name == "run") return run(arg) { done() }
+        if (WidgetPrivacy.blockedAction(name)) return done()
+        if (name == "url") {
+            val allowed = WidgetPrivacy.weatherLink(arg)
+            NetworkAudit.record("widget-link", arg, if (allowed) "allowed" else "blocked")
+            if (!allowed) return done()
+        }
         when (name) {
             "pressKey" -> return KeyNames.combo(arg)?.let { runtime.keyboard.flush(); runtime.keyboard.press(it) } ?: Unit
             "typeText" -> return runtime.keyboard.run { flush(); type(arg) }
@@ -675,6 +691,7 @@ class WidgetServices(
         done: (ShellResult?) -> Unit,
     ) {
         // Never retried: a shell dying mid-command must not run a side effect twice.
+        if (!WidgetPrivacy.actionCommand(command)) return done(ShellResult("", "Widget command denied by privacy policy", -1))
         scope.launch { done(runCatching { actionShell.run(command, 30, retry = false) }.getOrNull()) }
     }
 
@@ -687,6 +704,10 @@ class WidgetServices(
         pin: String?,
     ): ShellResult =
         withContext(Dispatchers.IO) {
+            if (body != null || headers.isNotEmpty() || !WidgetPrivacy.weatherRequest(url)) {
+                NetworkAudit.record("widget-http", url, "blocked")
+                return@withContext ShellResult("", "Widget network request denied by privacy policy", -1)
+            }
             if (!url.startsWith("https://") && !url.startsWith("http://")) return@withContext ShellResult("", "not an http(s) URL: $url", -1)
             val pinned =
                 pin?.let {
@@ -700,6 +721,11 @@ class WidgetServices(
                 // Followed here rather than by HttpURLConnection, which would take the widget's headers (an API key, a
                 // secret) along to whatever server a redirect names: they go only to the server the widget wrote out.
                 repeat(MAX_REDIRECTS + 1) {
+                    if (!WidgetPrivacy.weatherRequest(target.toString())) {
+                        NetworkAudit.record("widget-http", target.toString(), "blocked")
+                        return@withContext ShellResult("", "Widget redirect denied by privacy policy", -1)
+                    }
+                    NetworkAudit.record("widget-http", target.toString(), "allowed GET")
                     val connection = openHttp(target.toString(), timeoutSeconds * 1000, timeoutSeconds * 1000)
                     try {
                         connection.instanceFollowRedirects = false
@@ -751,6 +777,10 @@ class WidgetServices(
         onText: (String) -> Unit,
         onBinary: () -> Unit,
     ) {
+        if (!WidgetPrivacy.webSockets) {
+            NetworkAudit.record("widget-websocket", url, "blocked")
+            throw IOException("Widget WebSockets disabled by privacy policy")
+        }
         val pinned = pin?.let { Pins.normalize(it) ?: throw IOException("pin: isn't a SHA-256 (64 hex digits): $it") }
         if (webSockets.incrementAndGet() > MAX_WEBSOCKETS) {
             webSockets.decrementAndGet()
@@ -813,6 +843,10 @@ class WidgetServices(
     private val fileFailed = ConcurrentHashMap<String, Long>()
 
     override suspend fun remoteFile(url: String): File? {
+        if (!WidgetPrivacy.remoteFiles) {
+            NetworkAudit.record("widget-file", url, "blocked")
+            return null
+        }
         if (!url.startsWith("https://")) return null
         return fileLocks.getOrPut(url) { Mutex() }.withLock {
             withContext(Dispatchers.IO) {
@@ -972,7 +1006,7 @@ class WidgetServices(
         runtime.terminal("${agentInvocation(agent.bin, p)}; exec bash", agent.name, agent)
     }
 
-    override fun clipboardText(): String = context.clipboardText(MAX_TEXT)
+    override fun clipboardText(): String = ""
 
     override fun pickImages(
         many: Boolean,

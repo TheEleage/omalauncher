@@ -13,6 +13,7 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        dev.omalauncher.net.NetworkAudit.initialize(filesDir)
         MeshKernels.kernel = NativeMeshKernel
     }
 
